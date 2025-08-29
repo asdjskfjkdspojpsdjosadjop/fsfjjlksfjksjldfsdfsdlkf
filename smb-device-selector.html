@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>SMB Device Selector — Variant (Dark, Nicer Truck)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root { --brand: 34 211 238; } /* cyan-400 */
+    html,body { background:#0b1220; }
+
+    /* cards */
+    .item-selected{ outline:2px solid rgb(var(--brand)); outline-offset:2px; transform:translateY(-2px); box-shadow:0 10px 16px rgba(0,0,0,.35); }
+    .chip{ transition:.25s ease; }
+    .chip.is-active{ background:rgb(var(--brand)); color:#0b1220; border-color:rgb(var(--brand)); }
+    .pulse-ring{ position:relative; }
+    .pulse-ring::after{ content:""; position:absolute; inset:-6px; border-radius:9999px; border:2px solid rgba(var(--brand),.35); opacity:0; transform:scale(.8); animation:pulse 1.2s ease-out forwards; }
+    @keyframes pulse{ 0%{opacity:0;transform:scale(.8)} 30%{opacity:1} 100%{opacity:0;transform:scale(1.15)} }
+    .pop{ animation:pop .25s ease-out; }
+    @keyframes pop{ from{transform:scale(.95);opacity:.7} to{transform:scale(1);opacity:1} }
+
+    /* DELIVERY SCENE (centered truck, road moves) */
+    #deliveryOverlay{ pointer-events:none; }
+    #deliveryOverlay .scene{ position:relative; width:100%; height:100%; overflow:hidden; }
+
+    /* Cartoon-ish truck */
+    .truck{
+      position:absolute; bottom:20%; left:50%; transform:translateX(-50%);
+      width:340px; height:150px; display:grid; grid-template-columns:190px 150px; align-items:end;
+      filter:drop-shadow(0 10px 20px rgba(0,0,0,.5));
+    }
+    .cargo{
+      height:108px; position:relative;
+      background:linear-gradient(180deg,#22d3ee, #06b6d4);
+      border:3px solid rgba(0,0,0,.35); border-right:none; border-radius:18px 0 0 18px;
+    }
+    .cargo::after{ /* верхний бортик */
+      content:""; position:absolute; left:0; right:-6px; top:-8px; height:12px;
+      background:linear-gradient(180deg,#0ea5b7,#0891b2); border-radius:12px 12px 0 0;
+      border:3px solid rgba(0,0,0,.35); border-bottom:none;
+    }
+
+    .cab{
+      height:90px; position:relative;
+      background:linear-gradient(180deg,#1f2b4a,#15203a);
+      border:3px solid rgba(0,0,0,.45); border-radius:0 18px 18px 0;
+    }
+    .window{
+      position:absolute; right:20px; top:12px; width:54px; height:34px;
+      background:linear-gradient(180deg,#e6f0ff,#bfd0ff);
+      border:2px solid rgba(0,0,0,.25); border-radius:8px;
+    }
+    .headlight{
+      position:absolute; right:10px; bottom:16px; width:16px; height:16px; border-radius:9999px;
+      background:radial-gradient(circle at 35% 35%, #fff8c7, #facc15 60%, #b45309 100%);
+      box-shadow:0 0 10px #fde68a;
+    }
+    .bumper{
+      position:absolute; right:-10px; bottom:10px; width:22px; height:10px; border-radius:6px;
+      background:#9ca3af; box-shadow:inset 0 -2px 0 #6b7280;
+    }
+    .grill{
+      position:absolute; right:72px; bottom:20px; width:38px; height:18px; border-radius:6px;
+      background:repeating-linear-gradient(90deg,#23314f 0 6px,#1b2744 6px 12px);
+      box-shadow:inset 0 0 0 2px rgba(0,0,0,.25);
+    }
+
+    .wheel{
+      position:absolute; bottom:-22px; width:54px; height:54px; background:#0f172a; border-radius:9999px;
+      box-shadow:inset 0 0 0 9px #94a3b8, 0 6px 10px rgba(0,0,0,.4);
+    }
+    .wheel::after{ /* колпак */
+      content:""; position:absolute; inset:12px; border-radius:9999px; background:#cbd5e1;
+      box-shadow:inset 0 0 0 3px #94a3b8;
+    }
+    .w1{ left:46px; } .w2{ right:34px; }
+
+    .road{
+      position:absolute; left:0; right:0; bottom:20%; height:8px;
+      background:repeating-linear-gradient(90deg, rgba(34,211,238,.55) 0 28px, transparent 28px 56px);
+      background-size:56px 8px; opacity:.8;
+    }
+
+    .phone-ghost{
+      position:absolute; width:42px; height:66px; border-radius:12px; background:#e5e7eb;
+      box-shadow:inset 0 0 0 6px #0b1220; will-change:transform,opacity,top,left; opacity:0;
+    }
+
+    /* animations */
+    @keyframes roadMove{ from{background-position-x:0} to{background-position-x:56px} }
+    @keyframes spin{ to{ transform:rotate(360deg) } }
+    @keyframes bob{ 0%,100%{ transform:translate(-50%,0) } 50%{ transform:translate(-50%,-4px) } }
+    .animate-road{ animation:roadMove .6s linear infinite; }
+    .animate-wheel{ animation:spin .5s linear infinite; }
+    .animate-bob{ animation:bob .8s ease-in-out infinite; }
+  </style>
+</head>
+<body class="min-h-screen text-slate-200">
+  <div class="mx-auto max-w-3xl px-4 py-10">
+    <header class="mb-8 text-center">
+      <h1 class="text-3xl font-extrabold tracking-tight text-slate-100">Phone Bundles for SMBs</h1>
+      <p class="text-sm text-slate-400 mt-2">Choose a model, storage, and color. Then press <span class="font-semibold text-cyan-400">OK</span>.</p>
+    </header>
+
+    <!-- List -->
+    <div class="space-y-4">
+      <!-- CARD 1 -->
+      <section class="device-card grid grid-cols-1 sm:grid-cols-[156px,1fr] gap-4 bg-slate-900 rounded-2xl border border-slate-800 p-4 hover:shadow-md hover:shadow-black/30 transition cursor-pointer pop"
+               onclick="pickCard(this)" data-card data-title="Phone 16 Pro Max" data-rating="5">
+        <figure class="sm:pl-2 flex items-center justify-center">
+          <div class="w-36 aspect-[3/4] bg-slate-800 rounded-md overflow-hidden flex items-center justify-center">
+            <img src="https://i.imgur.com/bBxepwQ.jpeg" alt="Phone 16 Pro Max" class="h-full w-full object-contain"
+                 loading="eager" referrerpolicy="no-referrer" onerror="imgFallback(this)"/>
+          </div>
+        </figure>
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-semibold text-slate-100">Phone 16 Pro Max</h3>
+            <div aria-label="rating" class="text-amber-400">★★★★★</div>
+          </div>
+          <!-- OPTIONS -->
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1">
+              <span class="text-xs text-slate-400 mr-1">Storage:</span>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">128GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">256GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">1TB</button>
+            </div>
+            <div class="flex items-center gap-2 ml-3">
+              <span class="text-xs text-slate-400">Color:</span>
+              <button class="clr h-6 w-6 rounded-full bg-black" title="Black"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-white border border-slate-600" title="White"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-pink-400" title="Pink"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-yellow-300" title="Yellow"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-red-500" title="Red"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CARD 2 -->
+      <section class="device-card grid grid-cols-1 sm:grid-cols-[156px,1fr] gap-4 bg-slate-900 rounded-2xl border border-slate-800 p-4 hover:shadow-md hover:shadow-black/30 transition cursor-pointer"
+               onclick="pickCard(this)" data-card data-title="Phone 16" data-rating="5">
+        <figure class="sm:pl-2 flex items-center justify-center">
+          <div class="w-36 aspect-[3/4] bg-slate-800 rounded-md overflow-hidden flex items-center justify-center">
+            <img src="https://i.imgur.com/y83SEzz.jpeg" alt="Phone 16" class="h-full w-full object-contain"
+                 loading="eager" onerror="imgFallback(this)"/>
+          </div>
+        </figure>
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-semibold text-slate-100">Phone 16</h3>
+            <div aria-label="rating" class="text-amber-400">★★★★★</div>
+          </div>
+          <!-- OPTIONS -->
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1">
+              <span class="text-xs text-slate-400 mr-1">Storage:</span>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">128GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">256GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">1TB</button>
+            </div>
+            <div class="flex items-center gap-2 ml-3">
+              <span class="text-xs text-slate-400">Color:</span>
+              <button class="clr h-6 w-6 rounded-full bg-black" title="Black"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-white border border-slate-600" title="White"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-pink-400" title="Pink"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-yellow-300" title="Yellow"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-red-500" title="Red"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CARD 3 -->
+      <section class="device-card grid grid-cols-1 sm:grid-cols-[156px,1fr] gap-4 bg-slate-900 rounded-2xl border border-slate-800 p-4 hover:shadow-md hover:shadow-black/30 transition cursor-pointer"
+               onclick="pickCard(this)" data-card data-title="Phone 16 Pro" data-rating="4">
+        <figure class="sm:pl-2 flex items-center justify-center">
+          <div class="w-36 aspect-[3/4] bg-slate-800 rounded-md overflow-hidden flex items-center justify-center">
+            <img src="https://i.imgur.com/4VGcvvJ.jpeg" alt="Phone 16 Pro" class="h-full w-full object-contain"
+                 loading="eager" onerror="imgFallback(this)"/>
+          </div>
+        </figure>
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-semibold text-slate-100">Phone 16 Pro</h3>
+            <div aria-label="rating" class="text-amber-400">★★★★<span class="text-slate-600">★</span></div>
+          </div>
+          <!-- OPTIONS -->
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1">
+              <span class="text-xs text-slate-400 mr-1">Storage:</span>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">128GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">256GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">1TB</button>
+            </div>
+            <div class="flex items-center gap-2 ml-3">
+              <span class="text-xs text-slate-400">Color:</span>
+              <button class="clr h-6 w-6 rounded-full bg-black" title="Black"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-white border border-slate-600" title="White"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-pink-400" title="Pink"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-yellow-300" title="Yellow"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-red-500" title="Red"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CARD 4 -->
+      <section class="device-card grid grid-cols-1 sm:grid-cols-[156px,1fr] gap-4 bg-slate-900 rounded-2xl border border-slate-800 p-4 hover:shadow-md hover:shadow-black/30 transition cursor-pointer"
+               onclick="pickCard(this)" data-card data-title="Phone 15" data-rating="5">
+        <figure class="sm:pl-2 flex items-center justify-center">
+          <div class="w-36 aspect-[3/4] bg-slate-800 rounded-md overflow-hidden flex items-center justify-center">
+            <img src="https://i.imgur.com/X5eSc4T.jpeg" alt="Phone 15" class="h-full w-full object-contain"
+                 loading="eager" onerror="imgFallback(this)"/>
+          </div>
+        </figure>
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-semibold text-slate-100">Phone 15</h3>
+            <div aria-label="rating" class="text-amber-400">★★★★★</div>
+          </div>
+          <!-- OPTIONS -->
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1">
+              <span class="text-xs text-slate-400 mr-1">Storage:</span>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">128GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">256GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">1TB</button>
+            </div>
+            <div class="flex items-center gap-2 ml-3">
+              <span class="text-xs text-slate-400">Color:</span>
+              <button class="clr h-6 w-6 rounded-full bg-black" title="Black"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-white border border-slate-600" title="White"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-pink-400" title="Pink"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-yellow-300" title="Yellow"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-red-500" title="Red"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CARD 5 -->
+      <section class="device-card grid grid-cols-1 sm:grid-cols-[156px,1fr] gap-4 bg-slate-900 rounded-2xl border border-slate-800 p-4 hover:shadow-md hover:shadow-black/30 transition cursor-pointer"
+               onclick="pickCard(this)" data-card data-title="Phone 16 Plus" data-rating="4">
+        <figure class="sm:pl-2 flex items-center justify-center">
+          <div class="w-36 aspect-[3/4] bg-slate-800 rounded-md overflow-hidden flex items中心 justify-center">
+            <img src="https://i.imgur.com/7KmVO7M.jpeg" alt="Phone 16 Plus" class="h-full w-full object-contain"
+                 loading="eager" onerror="imgFallback(this)"/>
+          </div>
+        </figure>
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-semibold text-slate-100">Phone 16 Plus</h3>
+            <div aria-label="rating" class="text-amber-400">★★★★<span class="text-slate-600">★</span></div>
+          </div>
+          <!-- OPTIONS -->
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1">
+              <span class="text-xs text-slate-400 mr-1">Storage:</span>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">128GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">256GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">1TB</button>
+            </div>
+            <div class="flex items-center gap-2 ml-3">
+              <span class="text-xs text-slate-400">Color:</span>
+              <button class="clr h-6 w-6 rounded-full bg-black" title="Black"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-white border border-slate-600" title="White"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-pink-400" title="Pink"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-yellow-300" title="Yellow"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-red-500" title="Red"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CARD 6 -->
+      <section class="device-card grid grid-cols-1 sm:grid-cols-[156px,1fr] gap-4 bg-slate-900 rounded-2xl border border-slate-800 p-4 hover:shadow-md hover:shadow-black/30 transition cursor-pointer"
+               onclick="pickCard(this)" data-card data-title="Phone 15 Pro" data-rating="5">
+        <figure class="sm:pl-2 flex items-center justify-center">
+          <div class="w-36 aspect-[3/4] bg-slate-800 rounded-md overflow-hidden flex items-center justify-center">
+            <img src="https://i.imgur.com/ZnV7Hxj.jpeg" alt="Phone 15 Pro" class="h-full w-full object-contain"
+                 loading="eager" onerror="imgFallback(this)"/>
+          </div>
+        </figure>
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-semibold text-slate-100">Phone 15 Pro</h3>
+            <div aria-label="rating" class="text-amber-400">★★★★★</div>
+          </div>
+          <!-- OPTIONS -->
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1">
+              <span class="text-xs text-slate-400 mr-1">Storage:</span>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">128GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">256GB</button>
+              <button class="chip storage px-2 py-1 rounded-full border border-slate-700 text-[11px] bg-slate-800 text-slate-200"
+                      onclick="event.stopPropagation();chooseStorage(this)">1TB</button>
+            </div>
+            <div class="flex items-center gap-2 ml-3">
+              <span class="text-xs text-slate-400">Color:</span>
+              <button class="clr h-6 w-6 rounded-full bg-black" title="Black"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-white border border-slate-600" title="White"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-pink-400" title="Pink"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-yellow-300" title="Yellow"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+              <button class="clr h-6 w-6 rounded-full bg-red-500" title="Red"
+                      onclick="event.stopPropagation();chooseColor(this)"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- OK Button -->
+    <div class="mt-8 flex justify-center">
+      <button id="okBtn" class="px-8 py-3 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-900 font-semibold shadow-lg transition active:scale-95 pulse-ring" onclick="openCart()">OK</button>
+    </div>
+  </div>
+
+  <!-- Cart Modal -->
+  <div id="cartModal" class="fixed inset-0 z-50 hidden">
+    <div class="absolute inset-0 bg-black/70" onclick="closeCart()"></div>
+    <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(92vw,560px)] bg-slate-900 text-slate-200 rounded-2xl shadow-2xl border border-slate-800">
+      <div class="p-5">
+        <div class="flex gap-4">
+          <div class="shrink-0">
+            <div class="w-36 aspect-[3/4] bg-slate-800 rounded-md overflow-hidden flex items-center justify-center">
+              <img id="cartImg" alt="Selected phone" class="h-full w-full object-contain"/>
+            </div>
+          </div>
+          <div class="flex-1">
+            <div id="cartTitle" class="font-semibold text-slate-100 mb-1">—</div>
+            <div id="cartRating" aria-label="rating" class="text-amber-400 mb-1">★★★★★</div>
+            <div class="text-sm text-slate-300 space-y-1">
+              <div>Storage: <span id="cartStorage" class="font-semibold">—</span></div>
+              <div>Color: <span class="inline-flex items-center gap-2 font-semibold">
+                <span id="cartColorName">—</span>
+                <span id="cartColorDot" class="inline-block h-3 w-3 rounded-full align-middle border border-slate-600"></span>
+              </span></div>
+            </div>
+          </div>
+        </div>
+        <div class="mt-5 flex gap-3">
+          <button class="flex-1 bg-cyan-500 hover:bg-cyan-400 text-slate-900 font-semibold py-2 rounded-lg shadow" onclick="triggerInsights()">Get Insights</button>
+          <button class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold py-2 rounded-lg border border-slate-700" onclick="closeCart()">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delivery Overlay -->
+  <div id="deliveryOverlay" class="fixed inset-0 bg-black/50 flex items-end justify-start z-50 hidden">
+    <div class="scene w-full h-full">
+      <div id="road" class="road"></div>
+      <div id="phoneGhost" class="phone-ghost"></div>
+      <div id="truck" class="truck">
+        <div id="cargoBox" class="cargo"></div>
+        <div class="cab">
+          <div class="window"></div>
+          <div class="grill"></div>
+          <div class="headlight"></div>
+          <div class="bumper"></div>
+        </div>
+        <div class="wheel w1"></div>
+        <div class="wheel w2"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentCard = null;
+
+    function imgFallback(img){
+      const svg = encodeURIComponent(`<?xml version='1.0' encoding='UTF-8'?>
+        <svg xmlns='http://www.w3.org/2000/svg' width='180' height='240' viewBox='0 0 180 240'>
+          <rect width='180' height='240' rx='20' ry='20' fill='#0f172a'/>
+          <rect x='12' y='12' width='156' height='216' rx='18' ry='18' fill='#111827' stroke='#334155' stroke-width='2'/>
+          <circle cx='90' cy='214' r='6' fill='#334155'/>
+        </svg>`);
+      img.src = `data:image/svg+xml;charset=utf-8,${svg}`;
+    }
+
+    function pickCard(card){
+      if (currentCard) currentCard.classList.remove('item-selected');
+      card.classList.add('item-selected');
+      currentCard = card;
+    }
+
+    function chooseStorage(btn){
+      const card = btn.closest('[data-card]');
+      card.querySelectorAll('.chip.storage').forEach(b=>b.classList.remove('is-active'));
+      btn.classList.add('is-active');
+      card.dataset.storage = btn.textContent.trim();
+    }
+
+    function chooseColor(el){
+      const card = el.closest('[data-card]');
+      card.querySelectorAll('.clr').forEach(c=>c.classList.remove('ring-2','ring-cyan-400','ring-offset-2'));
+      el.classList.add('ring-2','ring-cyan-400','ring-offset-2');
+      card.dataset.color = el.getAttribute('title') || '';
+      card.dataset.colorStyle = getComputedStyle(el).backgroundColor;
+      card.dataset.colorIsWhite = el.classList.contains('bg-white') ? '1' : '0';
+    }
+
+    function openCart(){
+      if (!currentCard){ alert('Select a phone: click a card.'); return; }
+      const imgEl = currentCard.querySelector('img');
+      const title = currentCard.dataset.title || currentCard.querySelector('h3')?.textContent?.trim() || 'Phone';
+      const rating = Number(currentCard.dataset.rating || 5);
+      const storage = currentCard.dataset.storage || '—';
+      const colorName = currentCard.dataset.color || '—';
+      const colorStyle = currentCard.dataset.colorStyle || 'transparent';
+      const isWhite = currentCard.dataset.colorIsWhite === '1';
+
+      document.getElementById('cartImg').src = imgEl?.src || '';
+      document.getElementById('cartTitle').textContent = title;
+      document.getElementById('cartRating').innerHTML = '★★★★★'.slice(0, rating) + (rating < 5 ? '<span class="text-slate-700">' + '★'.repeat(5 - rating) + '</span>' : '');
+      document.getElementById('cartStorage').textContent = storage;
+      document.getElementById('cartColorName').textContent = colorName;
+
+      const dot = document.getElementById('cartColorDot');
+      dot.style.backgroundColor = colorStyle;
+      dot.style.borderColor = isWhite ? '#475569' : colorStyle;
+
+      document.getElementById('cartModal').classList.remove('hidden');
+    }
+
+    function closeCart(){
+      document.getElementById('cartModal').classList.add('hidden');
+    }
+
+    function triggerInsights(){
+      // Close modal and start scene
+      closeCart();
+
+      const overlay = document.getElementById('deliveryOverlay');
+      const truck   = document.getElementById('truck');
+      const cargo   = document.getElementById('cargoBox');
+      const phone   = document.getElementById('phoneGhost');
+      const road    = document.getElementById('road');
+      const w1      = overlay.querySelector('.w1');
+      const w2      = overlay.querySelector('.w2');
+
+      overlay.classList.remove('hidden');
+
+      // Start truck "driving"
+      truck.classList.add('animate-bob');
+      w1.classList.add('animate-wheel');
+      w2.classList.add('animate-wheel');
+      road.classList.add('animate-road');
+
+      // Position phone centered above cargo for a straight vertical drop
+      const cargoRect = cargo.getBoundingClientRect();
+      const phoneW = phone.offsetWidth || 42;
+      const phoneH = phone.offsetHeight || 66;
+
+      const startLeft = cargoRect.left + cargoRect.width/2 - phoneW/2;
+      const startTop  = cargoRect.top - phoneH - 14; // above the bed
+      phone.style.left = `${startLeft}px`;
+      phone.style.top  = `${startTop}px`;
+      phone.style.opacity = 1;
+      phone.style.transform = 'translateY(0)';
+
+      // Compute distances
+      const insideDepth = 12; // how deep it lands into cargo before bounce
+      const dropDistance = (cargoRect.top - startTop) + insideDepth;
+
+      // 1) Vertical drop — EVEN SLOWER for clarity (~2.0s)
+      const dropAnim = phone.animate(
+        [{ transform:'translateY(0)' }, { transform:`translateY(${dropDistance}px)` }],
+        { duration:2000, easing:'cubic-bezier(.22,.72,.12,1)', fill:'forwards' }
+      );
+
+      dropAnim.onfinish = () => {
+        // 2) Slight bounce
+        const bounceUp = 12;
+        const landed   = `translateY(${dropDistance}px)`;
+        const popped   = `translateY(${dropDistance - bounceUp}px)`;
+
+        const bounceAnim = phone.animate(
+          [{ transform:landed }, { transform:popped }, { transform:landed }],
+          { duration:560, easing:'cubic-bezier(.34,1.56,.64,1)', fill:'forwards' }
+        );
+
+        bounceAnim.onfinish = () => {
+          // 3) Sink & fade (phone disappears)
+          phone.animate(
+            [{ opacity:1, transform:landed }, { opacity:0, transform:`translateY(${dropDistance + 18}px)` }],
+            { duration:360, easing:'ease-out', fill:'forwards' }
+          );
+
+          // Truck continues for a while after phone vanishes
+          setTimeout(() => {
+            overlay.classList.add('hidden');
+            // reset
+            truck.classList.remove('animate-bob');
+            w1.classList.remove('animate-wheel');
+            w2.classList.remove('animate-wheel');
+            road.classList.remove('animate-road');
+
+            phone.style.opacity = 0;
+            phone.style.transform = 'translateY(0)';
+          }, 2000); // ~2s after fade
+        };
+      };
+    }
+  </script>
+</body>
+</html>
